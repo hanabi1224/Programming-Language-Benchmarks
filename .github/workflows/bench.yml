@@ -57,6 +57,7 @@ jobs:
             ruby,
             rust,
             swift,
+            taut,
             typescript,
             v,
             wasm,

@@ -1,0 +1,95 @@
+// bench/algorithm/binarytrees/1.taut — Pure-Taut Binary Trees (`0 unsafe{}`)
+//
+// Matches hanabi1224/Programming-Language-Benchmarks `binarytrees` CLI & exact tab-delimited output.
+// Allocates and traverses genuine recursive algebraic binary trees managed by Perceus RC (`live=0`).
+
+import std.os.args
+import std.os.io
+import std.text
+
+const MIN_DEPTH Int = 4
+
+pub enum Tree {
+    Leaf
+    Node(Tree, Tree)
+}
+
+impl Tree {
+    pub pure fn bottom_up(depth Int) Tree {
+        if depth <= 0 {
+            return Tree.Leaf
+        }
+        Tree.Node(Tree.bottom_up(depth - 1), Tree.bottom_up(depth - 1))
+    }
+
+    pub pure fn item_check(self) Int {
+        match self {
+            Tree.Leaf => 1
+            Tree.Node(l, r) => wrapping { 1 + l.item_check() + r.item_check() }
+        }
+    }
+}
+
+pure fn parse_non_neg_int(raw Text) Option[Int] {
+    let s = raw.trim()
+    if s.is_empty() {
+        return None
+    }
+    var acc = 0
+    var i = 0
+    while i < s.len()
+        invariant i >= 0 && i <= s.len()
+        invariant acc >= 0
+    {
+        let b = s.byte_at(i)
+        if b < 48 || b > 57 {
+            return None
+        }
+        if acc > 100 {
+            return None
+        }
+        acc = acc * 10 + (b - 48)
+        i += 1
+    }
+    Some(acc)
+}
+
+pub pure fn run_binarytrees(n_in Int) Text {
+    let max_depth = if n_in < MIN_DEPTH + 2 { MIN_DEPTH + 2 } else if n_in > 30 { 30 } else { n_in }
+    let stretch_depth = max_depth + 1
+    var sb = text.TextBuilder.new()
+
+    let stretch_check = Tree.bottom_up(stretch_depth).item_check()
+    sb.push(f"stretch tree of depth {stretch_depth}\t check: {stretch_check}\n")
+
+    let long_lived = Tree.bottom_up(max_depth)
+
+    var depth = MIN_DEPTH
+    while depth <= max_depth
+        invariant depth >= MIN_DEPTH
+    {
+        let shift = max_depth - depth + MIN_DEPTH
+        let iterations = if shift >= 0 && shift < 62 { 1 << shift } else { 1 }
+        var check = 0
+        var i = 0
+        while i < iterations
+            invariant i >= 0 && i <= iterations
+        {
+            check = wrapping { check + Tree.bottom_up(depth).item_check() }
+            i += 1
+        }
+        sb.push(f"{iterations}\t trees of depth {depth}\t check: {check}\n")
+        depth += 2
+    }
+
+    let long_check = long_lived.item_check()
+    sb.push(f"long lived tree of depth {max_depth}\t check: {long_check}\n")
+    sb.finish()
+}
+
+pub fn main() Int {
+    let argv = args.program_args()
+    let n = if argv.len() > 0 { parse_non_neg_int(argv[0]) ?? 10 } else { 10 }
+    io.print(run_binarytrees(n))
+    0
+}
