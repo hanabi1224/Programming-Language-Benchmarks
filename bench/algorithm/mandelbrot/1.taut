@@ -1,0 +1,335 @@
+// bench/algorithm/mandelbrot/1.taut — Pure-Taut Mandelbrot + RFC 1321 MD5 (`0 unsafe{}`)
+//
+// Matches hanabi1224/Programming-Language-Benchmarks `mandelbrot` CLI & exact P4 + MD5 output contract.
+// Zero FFI, zero `unsafe{}`, verified bounds & 32-bit modular arithmetic.
+
+import std.os.args
+import std.os.io
+import std.text
+
+const MD5_S List[Int] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+]
+
+const MD5_K List[Int] = [
+    3614090360, 3905402710, 606105819, 3250441966,
+    4118548399, 1200080426, 2821735955, 4249261313,
+    1770035416, 2336552879, 4294925233, 2304563134,
+    1804603682, 4254626195, 2792965006, 1236535329,
+    4129170786, 3225465664, 643717713, 3921069994,
+    3593408605, 38016083, 3634488961, 3889429448,
+    568446438, 3275163606, 4107603335, 1163531501,
+    2850285829, 4243563512, 1735328473, 2368359562,
+    4294588738, 2272392833, 1839030562, 4259657740,
+    2763975236, 1272893353, 4139469664, 3200236656,
+    681279174, 3936430074, 3572445317, 76029189,
+    3654602809, 3873151461, 530742520, 3299628645,
+    4096336452, 1126891415, 2878612391, 4237533241,
+    1700485571, 2399980690, 4293915773, 2240044497,
+    1873313359, 4264355552, 2734768916, 1309151649,
+    4149444226, 3174756917, 718787259, 3951481745
+]
+
+@inline
+pure fn u32_mask(x Int) Int
+    ensures result >= 0 && result <= 4294967295
+{
+    x & 4294967295
+}
+
+@inline
+pure fn u32_rotl(x Int, s Int) Int
+    requires s >= 1 && s <= 31
+    ensures result >= 0 && result <= 4294967295
+{
+    let v = u32_mask(x)
+    u32_mask((v << s) | (v >> (32 - s)))
+}
+
+pure fn hex_nibble(v Int) Int
+    requires v >= 0 && v <= 15
+{
+    if v < 10 { 48 + v } else { 87 + v }
+}
+
+pure fn push_u32_le_hex(inout sb text.TextBuilder, word Int) {
+    let b0 = word & 255
+    let b1 = (word >> 8) & 255
+    let b2 = (word >> 16) & 255
+    let b3 = (word >> 24) & 255
+    sb.push_byte(hex_nibble((b0 >> 4) & 15))
+    sb.push_byte(hex_nibble(b0 & 15))
+    sb.push_byte(hex_nibble((b1 >> 4) & 15))
+    sb.push_byte(hex_nibble(b1 & 15))
+    sb.push_byte(hex_nibble((b2 >> 4) & 15))
+    sb.push_byte(hex_nibble(b2 & 15))
+    sb.push_byte(hex_nibble((b3 >> 4) & 15))
+    sb.push_byte(hex_nibble(b3 & 15))
+}
+
+pure fn md5_hex(data List[Int]) Text {
+    let orig_len = data.len()
+    let bit_len = wrapping { orig_len * 8 }
+    let full_bytes = (orig_len / 64) * 64
+
+    var tail List[Int] = []
+    var ri = full_bytes
+    while ri < orig_len
+        invariant ri >= full_bytes && ri <= orig_len
+    {
+        tail.push(data[ri] & 255)
+        ri += 1
+    }
+    tail.push(128)
+    while (tail.len() % 64) != 56 {
+        tail.push(0)
+    }
+    var bi = 0
+    while bi < 8
+        invariant bi >= 0 && bi <= 8
+    {
+        tail.push((bit_len >> (bi * 8)) & 255)
+        bi += 1
+    }
+
+    var a0 = 1732584193
+    var b0 = 4023233417
+    var c0 = 2562383102
+    var d0 = 271733878
+    let shifts = MD5_S
+    let ks = MD5_K
+    if shifts.len() != 64 || ks.len() != 64 {
+        return ""
+    }
+    var m = List.filled(16, 0)
+
+    var phase = 0
+    while phase < 2
+        invariant phase >= 0 && phase <= 2
+        invariant m.len() == 16
+        invariant shifts.len() == 64
+        invariant ks.len() == 64
+    {
+        let cur_len = if phase == 0 { full_bytes } else { tail.len() }
+        var off = 0
+        while off >= 0 && cur_len - off >= 64
+            invariant off >= 0
+            invariant m.len() == 16
+            invariant shifts.len() == 64
+            invariant ks.len() == 64
+        {
+            var w = 0
+            while w < 16
+                invariant w >= 0 && w <= 16
+                invariant m.len() == 16
+            {
+                let base = off + w * 4
+                let x0 = if phase == 0 {
+                    if base < orig_len { data[base] & 255 } else { 0 }
+                } else if base < tail.len() {
+                    tail[base] & 255
+                } else {
+                    0
+                }
+                let x1 = if phase == 0 {
+                    if base + 1 < orig_len { data[base + 1] & 255 } else { 0 }
+                } else if base + 1 < tail.len() {
+                    tail[base + 1] & 255
+                } else {
+                    0
+                }
+                let x2 = if phase == 0 {
+                    if base + 2 < orig_len { data[base + 2] & 255 } else { 0 }
+                } else if base + 2 < tail.len() {
+                    tail[base + 2] & 255
+                } else {
+                    0
+                }
+                let x3 = if phase == 0 {
+                    if base + 3 < orig_len { data[base + 3] & 255 } else { 0 }
+                } else if base + 3 < tail.len() {
+                    tail[base + 3] & 255
+                } else {
+                    0
+                }
+                m[w] = x0 | (x1 << 8) | (x2 << 16) | (x3 << 24)
+                w += 1
+            }
+
+            var a = a0
+            var b = b0
+            var c = c0
+            var d = d0
+            var i = 0
+            while i < 64
+                invariant i >= 0 && i <= 64
+                invariant m.len() == 16
+                invariant shifts.len() == 64
+                invariant ks.len() == 64
+            {
+                var f_val = 0
+                var g = 0
+                if i < 16 {
+                    f_val = u32_mask((b & c) | ((u32_mask(~b)) & d))
+                    g = i
+                } else if i < 32 {
+                    f_val = u32_mask((d & b) | ((u32_mask(~d)) & c))
+                    g = (5 * i + 1) % 16
+                } else if i < 48 {
+                    f_val = u32_mask(b ^ c ^ d)
+                    g = (3 * i + 5) % 16
+                } else {
+                    f_val = u32_mask(c ^ (b | (u32_mask(~d))))
+                    g = (7 * i) % 16
+                }
+                let sh = shifts[i]
+                let rot_sh = if sh >= 1 && sh <= 31 { sh } else { 7 }
+                let tmp = u32_mask(wrapping { a + f_val + ks[i] + m[g] })
+                let next_b = u32_mask(wrapping { b + u32_rotl(tmp, rot_sh) })
+                a = d
+                d = c
+                c = b
+                b = next_b
+                i += 1
+            }
+
+            a0 = u32_mask(wrapping { a0 + a })
+            b0 = u32_mask(wrapping { b0 + b })
+            c0 = u32_mask(wrapping { c0 + c })
+            d0 = u32_mask(wrapping { d0 + d })
+            off += 64
+        }
+        phase += 1
+    }
+
+    var sb = text.TextBuilder.new()
+    push_u32_le_hex(sb, a0)
+    push_u32_le_hex(sb, b0)
+    push_u32_le_hex(sb, c0)
+    push_u32_le_hex(sb, d0)
+    sb.finish()
+}
+
+@inline
+pure fn mandelbrot_pixel_in_set(cr Float, ci Float) Bool {
+    var zr = 0.0
+    var zi = 0.0
+    var tr = 0.0
+    var ti = 0.0
+    var iter = 0
+    while iter < 50
+        invariant iter >= 0 && iter <= 50
+    {
+        zi = 2.0 * zr * zi + ci
+        zr = tr - ti + cr
+        tr = zr * zr
+        ti = zi * zi
+        if tr + ti > 4.0 {
+            return false
+        }
+        iter += 1
+    }
+    true
+}
+
+pure fn parse_pos_int(raw Text) Option[Int] {
+    let s = raw.trim()
+    if s.is_empty() {
+        return None
+    }
+    var acc = 0
+    var i = 0
+    while i < s.len()
+        invariant i >= 0 && i <= s.len()
+        invariant acc >= 0
+    {
+        let b = s.byte_at(i)
+        if b < 48 || b > 57 {
+            return None
+        }
+        if acc > 64000 {
+            return None
+        }
+        acc = acc * 10 + (b - 48)
+        i += 1
+    }
+    if acc <= 0 {
+        return None
+    }
+    Some(acc)
+}
+
+pub pure fn run_mandelbrot(n_in Int) (Int, Text)
+    requires n_in >= 1 && n_in <= 32000
+{
+    let size = ((n_in + 7) / 8) * 8
+    let chunk_size = size / 8
+    let inv = 2.0 / (size.as(Float))
+
+    var xloc = List.filled(size, 0.0)
+    var xi = 0
+    while xi < size
+        invariant xi >= 0 && xi <= size
+        invariant xloc.len() == size
+    {
+        xloc[xi] = (xi.as(Float)) * inv - 1.5
+        xi += 1
+    }
+
+    let total_bytes = size * chunk_size
+    var pixels = List.filled(total_bytes, 0)
+    var y = 0
+    while y < size
+        invariant y >= 0 && y <= size
+        invariant xloc.len() == size
+        invariant pixels.len() == total_bytes
+    {
+        let ci = (y.as(Float)) * inv - 1.0
+        let row_off = y * chunk_size
+        var c = 0
+        while c < chunk_size
+            invariant c >= 0 && c <= chunk_size
+            invariant xloc.len() == size
+            invariant pixels.len() == total_bytes
+        {
+            let x_base = c * 8
+            var acc = 0
+            var bit = 0
+            while bit < 8
+                invariant bit >= 0 && bit <= 8
+                invariant xloc.len() == size
+            {
+                let x_idx = x_base + bit
+                if x_idx < size && mandelbrot_pixel_in_set(xloc[x_idx], ci) {
+                    acc = acc | (128 >> bit)
+                }
+                bit += 1
+            }
+            let out_idx = row_off + c
+            if out_idx < total_bytes {
+                pixels[out_idx] = acc
+            }
+            c += 1
+        }
+        y += 1
+    }
+
+    (size, md5_hex(pixels))
+}
+
+pub fn main() Int {
+    let argv = args.program_args()
+    let n = if argv.len() > 0 { parse_pos_int(argv[0]) ?? 200 } else { 200 }
+    if n < 1 || n > 32000 {
+        io.eprintln("n must be in 1..=32000")
+        return 1
+    }
+    let (size, digest) = run_mandelbrot(n)
+    io.println("P4")
+    io.println(f"{size} {size}")
+    io.println(digest)
+    0
+}

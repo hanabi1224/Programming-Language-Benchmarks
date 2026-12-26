@@ -1,0 +1,14 @@
+// bench/algorithm/helloworld/1.taut — Pure-Taut Hello World (`0 unsafe{}`)
+
+import std.os.args
+import std.os.io
+
+pub fn main() Int {
+    let argv = args.program_args()
+    if argv.len() > 0 {
+        io.print(f"Hello world {argv[0]}!")
+    } else {
+        io.print("Hello world!")
+    }
+    0
+}

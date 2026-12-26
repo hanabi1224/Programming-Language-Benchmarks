@@ -1,0 +1,39 @@
+lang: taut
+problems:
+  - name: helloworld
+    source:
+      - 1.taut
+  - name: binarytrees
+    source:
+      - 1.taut
+  - name: mandelbrot
+    source:
+      - 1.taut
+  - name: nbody
+    source:
+      - 1.taut
+  - name: spectral-norm
+    source:
+      - 1.taut
+compiler_version_command: taut --version
+compiler_version_regex:
+runtime_version_parameter:
+runtime_version_regex:
+source_rename_to: main.taut
+environments:
+  - os: linux
+    compiler: taut/kova
+    version: "v0.8.0"
+    docker: ghcr.io/taut-lang/taut-ci-env:2026.12-taut0.8.0-kova1.4.0-lean4.36.0
+    include: taut
+    build: mkdir -p out && taut build --backend kova --opt O3 main.taut -o out/app
+    out_dir: out
+    run_cmd: app
+  - os: linux
+    compiler: taut/llvm
+    version: "v0.8.0"
+    docker: ghcr.io/taut-lang/taut-ci-env:2026.12-taut0.8.0-kova1.4.0-lean4.36.0
+    include: taut
+    build: mkdir -p out && taut build --backend llvm --opt O3 main.taut -o out/app
+    out_dir: out
+    run_cmd: app

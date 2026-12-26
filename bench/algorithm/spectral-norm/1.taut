@@ -1,0 +1,146 @@
+// bench/algorithm/spectral-norm/1.taut — Pure-Taut Spectral-Norm (`0 unsafe{}`)
+//
+// Matches hanabi1224/Programming-Language-Benchmarks `spectral-norm` CLI & output contract.
+// All array bounds checks and integer arithmetic are statically proved via `taut check`.
+
+import std.math
+import std.os.args
+import std.os.io
+import std.text
+
+pure fn parse_pos_int(raw Text) Option[Int] {
+    let s = raw.trim()
+    if s.is_empty() {
+        return None
+    }
+    var acc = 0
+    var i = 0
+    while i < s.len()
+        invariant i >= 0 && i <= s.len()
+        invariant acc >= 0
+    {
+        let b = s.byte_at(i)
+        if b < 48 || b > 57 {
+            return None
+        }
+        if acc > 10000000 {
+            return None
+        }
+        acc = acc * 10 + (b - 48)
+        i += 1
+    }
+    if acc <= 0 {
+        return None
+    }
+    Some(acc)
+}
+
+@inline
+pure fn eval_a(i Int, j Int) Float
+    requires i >= 0 && i <= 100000
+    requires j >= 0 && j <= 100000
+{
+    let s = i + j
+    let denom = (s * (s + 1)) / 2 + i + 1
+    1.0 / (denom.as(Float))
+}
+
+pure fn eval_a_times_u(n Int, u List[Float], inout au List[Float])
+    requires n >= 1 && n <= 100000
+    requires u.len() == n
+    requires au.len() == n
+    ensures au.len() == n
+{
+    var i = 0
+    while i < n
+        invariant i >= 0 && i <= n
+        invariant u.len() == n
+        invariant au.len() == n
+    {
+        var sum = 0.0
+        var j = 0
+        while j < n
+            invariant j >= 0 && j <= n
+            invariant u.len() == n
+        {
+            sum += eval_a(i, j) * u[j]
+            j += 1
+        }
+        au[i] = sum
+        i += 1
+    }
+}
+
+pure fn eval_at_times_u(n Int, u List[Float], inout atu List[Float])
+    requires n >= 1 && n <= 100000
+    requires u.len() == n
+    requires atu.len() == n
+    ensures atu.len() == n
+{
+    var i = 0
+    while i < n
+        invariant i >= 0 && i <= n
+        invariant u.len() == n
+        invariant atu.len() == n
+    {
+        var sum = 0.0
+        var j = 0
+        while j < n
+            invariant j >= 0 && j <= n
+            invariant u.len() == n
+        {
+            sum += eval_a(j, i) * u[j]
+            j += 1
+        }
+        atu[i] = sum
+        i += 1
+    }
+}
+
+pub pure fn spectral_norm(n Int) Float
+    requires n >= 1 && n <= 100000
+{
+    var u = List.filled(n, 1.0)
+    var v = List.filled(n, 0.0)
+    var scratch = List.filled(n, 0.0)
+
+    var iter = 0
+    while iter < 10
+        invariant iter >= 0 && iter <= 10
+        invariant u.len() == n
+        invariant v.len() == n
+        invariant scratch.len() == n
+    {
+        eval_a_times_u(n, u, scratch)
+        eval_at_times_u(n, scratch, v)
+        eval_a_times_u(n, v, scratch)
+        eval_at_times_u(n, scratch, u)
+        iter += 1
+    }
+
+    var vbv = 0.0
+    var vv = 0.0
+    var i = 0
+    while i < n
+        invariant i >= 0 && i <= n
+        invariant u.len() == n
+        invariant v.len() == n
+    {
+        vbv += u[i] * v[i]
+        vv += v[i] * v[i]
+        i += 1
+    }
+    math.sqrt_nonnegative_float(vbv / vv)
+}
+
+pub fn main() Int {
+    let argv = args.program_args()
+    let n = if argv.len() > 0 { parse_pos_int(argv[0]) ?? 100 } else { 100 }
+    if n < 1 || n > 100000 {
+        io.eprintln("n must be in 1..=100000")
+        return 1
+    }
+    let ans = spectral_norm(n)
+    io.println(f"{ans:.9f}")
+    0
+}
